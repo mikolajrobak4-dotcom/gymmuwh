@@ -1857,4 +1857,652 @@
           return { x, y, p };
         });
         const poly = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
-        const circles = coords.map(
+        const circles = coords.map(c => `
+          <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4.5" fill="#00d2ff" stroke="#0b1017" stroke-width="2"/>
+          <text x="${c.x.toFixed(1)}" y="${(h - 6)}" text-anchor="middle" fill="#8ea1b8" font-size="10">${esc(c.p.shortDate)}</text>
+        `).join('');
+
+        return `
+          <div class="chart-box">
+            <svg viewBox="0 0 ${w} ${h}" style="width:100%; height:auto; display:block;">
+              <line x1="${padL}" y1="${padT}" x2="${w - padR}" y2="${padT}" stroke="#263549" stroke-dasharray="3 3"/>
+              <line x1="${padL}" y1="${h - padB}" x2="${w - padR}" y2="${h - padB}" stroke="#263549"/>
+              <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" fill="#8ea1b8" font-size="10">${maxV.toFixed(1)}</text>
+              <text x="${padL - 6}" y="${h - padB + 4}" text-anchor="end" fill="#8ea1b8" font-size="10">${minV.toFixed(1)}</text>
+              <polyline fill="none" stroke="#00d2ff" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="${poly}"/>
+              ${circles}
+            </svg>
+          </div>
+        `;
+      }
+
+      function renderProgressForSelected() {
+        const select = document.getElementById('progress-exercise-select');
+        const content = document.getElementById('progress-content');
+        const key = select.value;
+        if (!key) {
+          content.innerHTML = '<p class="muted small">Zapisz pierwszy trening, aby śledzić postępy ćwiczeń.</p>';
+          return;
+        }
+
+        const records = [];
+        for (let i = state.history.length - 1; i >= 0; i--) {
+          const h = state.history[i];
+          const ex = (h.exercises || []).find(e => normName(e.name) === key);
+          if (ex && ex.sets && ex.sets.length > 0) {
+            let maxKg = 0;
+            let maxReps = 0;
+            ex.sets.forEach(s => {
+              const kg = parseNum(s.kg);
+              const rp = parseNum(s.reps);
+              if (!isNaN(kg) && kg > maxKg) maxKg = kg;
+              if (!isNaN(rp) && rp > maxReps) maxReps = rp;
+            });
+            const hasWeight = maxKg > 0;
+            records.push({
+              date: h.date,
+              shortDate: formatDatePL(h.date).slice(0, 5),
+              sets: ex.sets,
+              metric: hasWeight ? maxKg : maxReps,
+              metricLabel: hasWeight ? 'Max ciężar (kg)' : 'Max powt./s'
+            });
+          }
+        }
+
+        if (records.length === 0) {
+          content.innerHTML = '<p class="muted small">Brak zapisanych wykonań tego ćwiczenia w historii.</p>';
+          return;
+        }
+
+        const metricLabel = records[records.length - 1].metricLabel;
+        const chartHtml = records.length >= 2
+          ? `<div class="small muted">Wykres: <strong>${metricLabel}</strong> w kolejnych sesjach</div>` + renderProgressChart(records.slice(-10))
+          : `<div class="small muted">Dodaj minimum 2 sesje tego ćwiczenia, aby zobaczyć wykres trendu (${metricLabel}).</div>`;
+
+        const rowsHtml = records.slice().reverse().slice(0, 12).map(r => {
+          const setsText = r.sets.map(s => {
+            const kg = s.kg !== '' ? `${s.kg} kg` : 'BW';
+            const rp = s.reps !== '' ? `× ${s.reps}` : '';
+            const rir = s.rir !== '' ? ` (RIR ${s.rir})` : '';
+            return `${kg} ${rp}${rir}`.trim();
+          }).join(', ');
+          return `
+            <tr>
+              <td style="white-space:nowrap;">${formatDatePL(r.date)}</td>
+              <td><strong>${r.metric}</strong></td>
+              <td class="muted">${esc(setsText)}</td>
+            </tr>
+          `;
+        }).join('');
+
+        content.innerHTML = `
+          ${chartHtml}
+          <table class="prog-table">
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>${esc(metricLabel)}</th>
+                <th>Serie</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        `;
+      }
+
+      function renderHistoryView() {
+        const names = getAllExerciseNames();
+        const select = document.getElementById('progress-exercise-select');
+        const prevVal = select.value;
+        select.innerHTML = names.map(n => `<option value="${esc(n.key)}">${esc(n.label)}</option>`).join('');
+        if (prevVal && names.some(n => n.key === prevVal)) {
+          select.value = prevVal;
+        }
+        renderProgressForSelected();
+
+        const badge = document.getElementById('history-count-badge');
+        badge.textContent = `${state.history.length} ${state.history.length === 1 ? 'sesja' : 'sesji'}`;
+
+        const listEl = document.getElementById('history-list');
+        if (state.history.length === 0) {
+          listEl.innerHTML = '<p class="muted small">Nie masz jeszcze zapisanych treningów. Uzupełnij serie w zakładce Trening i kliknij „Zakończ i zapisz trening”.</p>';
+          return;
+        }
+
+        listEl.innerHTML = state.history.map((h, idx) => {
+          const totalSets = (h.exercises || []).reduce((acc, e) => acc + (e.sets ? e.sets.length : 0), 0);
+          let totalVol = 0;
+          (h.exercises || []).forEach(e => {
+            (e.sets || []).forEach(s => {
+              const kg = parseNum(s.kg);
+              const rp = parseNum(s.reps);
+              if (!isNaN(kg) && !isNaN(rp)) totalVol += kg * rp;
+            });
+          });
+
+          const exHtml = (h.exercises || []).map(e => {
+            const st = (e.sets || []).map((s, i) => {
+              const kg = s.kg !== '' ? `${s.kg} kg` : 'BW';
+              const rp = s.reps !== '' ? `× ${s.reps}` : '';
+              const rir = s.rir !== '' ? ` (RIR ${s.rir})` : '';
+              return `#${i + 1}: ${kg} ${rp}${rir}`.trim();
+            }).join(' | ');
+            return `
+              <div class="hist-ex">
+                <div class="hist-ex-name">${esc(e.name)}</div>
+                <div class="hist-sets">${esc(st)}</div>
+              </div>
+            `;
+          }).join('');
+
+          return `
+            <div class="history-item ${idx === 0 ? 'open' : ''}" data-hist-id="${esc(h.id)}">
+              <div class="history-head" data-action="toggle-hist">
+                <div>
+                  <div style="font-weight:800;">${esc(h.dayTitle)} <span class="muted small" style="font-weight:600;">• ${formatDateTimePL(h.date)}</span></div>
+                  <div class="small muted">${totalSets} serii${totalVol > 0 ? ` • tonaż: ${Math.round(totalVol)} kg` : ''}</div>
+                </div>
+                <button class="btn btn-danger btn-sm" data-action="del-hist" type="button">Usuń</button>
+              </div>
+              <div class="history-body">
+                ${h.notes ? `<div class="ex-note" style="margin-top:0;">${esc(h.notes)}</div>` : ''}
+                ${exHtml}
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      /* ===================== SETTINGS & BACKUP VIEW ===================== */
+      function updatePwaStatus() {
+        const el = document.getElementById('pwa-status-text');
+        if (el) el.textContent = swStatusMsg;
+      }
+
+      function renderBackupView() {
+        document.getElementById('opt-auto-timer').checked = !!state.settings.autoTimer;
+        document.getElementById('opt-sound').checked = !!state.settings.sound;
+        document.getElementById('opt-default-rest').value = String(state.settings.defaultRest || 90);
+        updatePwaStatus();
+      }
+
+      /* ===================== MODAL ADD / EDIT EXERCISE ===================== */
+      const modalBackdrop = document.getElementById('exercise-modal');
+      const exForm = document.getElementById('exercise-form');
+
+      function openExerciseModal(exIdx = null) {
+        const isEdit = exIdx !== null;
+        document.getElementById('modal-title').textContent = isEdit ? 'Edytuj ćwiczenie' : 'Dodaj nowe ćwiczenie';
+        document.getElementById('ex-edit-id').value = isEdit ? String(exIdx) : '';
+
+        if (isEdit) {
+          const ex = state.drafts[state.selectedDay].exercises[exIdx];
+          document.getElementById('ex-input-name').value = ex.name;
+          document.getElementById('ex-input-sets').value = ex.targetSets;
+          document.getElementById('ex-input-reps').value = ex.targetReps;
+          document.getElementById('ex-input-rir').value = ex.targetRir || '';
+          document.getElementById('ex-input-notes').value = ex.notes || '';
+          document.getElementById('ex-apply-template').checked = false;
+        } else {
+          document.getElementById('ex-input-name').value = '';
+          document.getElementById('ex-input-sets').value = 3;
+          document.getElementById('ex-input-reps').value = '8–10 powt.';
+          document.getElementById('ex-input-rir').value = 'RIR 1–2';
+          document.getElementById('ex-input-notes').value = '';
+          document.getElementById('ex-apply-template').checked = false;
+        }
+
+        modalBackdrop.classList.add('open');
+        setTimeout(() => document.getElementById('ex-input-name').focus(), 60);
+      }
+
+      function closeExerciseModal() {
+        modalBackdrop.classList.remove('open');
+      }
+
+      function syncDraftToTemplate(dayId) {
+        const draft = state.drafts[dayId];
+        state.templates[dayId].exercises = draft.exercises.map(ex => ({
+          id: ex.id,
+          name: ex.name,
+          targetSets: Math.max(1, ex.sets.length || Number(ex.targetSets) || 1),
+          targetReps: ex.targetReps,
+          targetRir: ex.targetRir,
+          notes: ex.notes
+        }));
+        draft.modifiedFromTemplate = false;
+      }
+
+      /* ===================== EVENT LISTENERS ===================== */
+      // Bottom Nav
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.view;
+          document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b === btn));
+          document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + target));
+          if (target === 'workout') renderWorkoutView();
+          if (target === 'history') renderHistoryView();
+          if (target === 'backup') renderBackupView();
+          window.scrollTo({ top: 0, behavior: 'instant' });
+        });
+      });
+
+      // Week strip click
+      document.getElementById('week-strip').addEventListener('click', e => {
+        const el = e.target.closest('.week-day');
+        if (!el) return;
+        if (el.dataset.dayId) {
+          state.selectedDay = el.dataset.dayId;
+          saveState();
+          renderWorkoutView();
+        } else if (el.dataset.uwhNote) {
+          showToast('🏊 ' + el.dataset.uwhNote);
+        }
+      });
+
+      // Day tabs click
+      document.getElementById('day-tabs').addEventListener('click', e => {
+        const btn = e.target.closest('.day-tab');
+        if (!btn) return;
+        state.selectedDay = btn.dataset.dayId;
+        saveState();
+        renderWorkoutView();
+      });
+
+      // Session toolbar
+      document.getElementById('btn-add-exercise').addEventListener('click', () => openExerciseModal(null));
+
+      document.getElementById('btn-save-template').addEventListener('click', () => {
+        const tpl = state.templates[state.selectedDay];
+        if (!confirm(`Zapisać obecny układ ćwiczeń i liczbę serii jako nowy szablon dnia "${tpl.title}"?`)) return;
+        syncDraftToTemplate(state.selectedDay);
+        saveState();
+        renderWorkoutView();
+        showToast(`Zapisano nowy szablon dla ${tpl.title}`);
+      });
+
+      document.getElementById('btn-reset-session').addEventListener('click', () => {
+        if (!confirm('Wyczyścić wpisane serie w bieżącej sesji i wczytać aktualny szablon tego dnia?')) return;
+        state.drafts[state.selectedDay] = createDraftFromTemplate(state.templates[state.selectedDay]);
+        saveState();
+        renderWorkoutView();
+        showToast('Sesja wyczyszczona z szablonu');
+      });
+
+      document.getElementById('btn-restore-day').addEventListener('click', () => {
+        const def = getDefaultTemplates()[state.selectedDay];
+        if (!confirm(`Przywrócić domyślny plan UWH dla dnia "${def.title}"? Nadpisze to szablon i bieżącą sesję tego dnia.`)) return;
+        state.templates[state.selectedDay] = def;
+        state.drafts[state.selectedDay] = createDraftFromTemplate(def);
+        saveState();
+        renderWorkoutView();
+        showToast(`Przywrócono domyślny plan dla ${def.title}`);
+      });
+
+      // Exercise list delegated events (inputs without re-render!)
+      const exListEl = document.getElementById('exercise-list');
+
+      exListEl.addEventListener('input', e => {
+        const input = e.target.closest('.set-input');
+        if (!input) return;
+        const row = input.closest('.set-row');
+        const exIdx = Number(row.dataset.exIdx);
+        const setIdx = Number(row.dataset.setIdx);
+        const field = input.dataset.field;
+        const draft = state.drafts[state.selectedDay];
+        if (draft.exercises[exIdx] && draft.exercises[exIdx].sets[setIdx]) {
+          draft.exercises[exIdx].sets[setIdx][field] = input.value;
+          saveState();
+        }
+      });
+
+      exListEl.addEventListener('click', e => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        const action = btn.dataset.action;
+        const card = btn.closest('.ex-card');
+        const exIdx = Number(card.dataset.exIdx);
+        const draft = state.drafts[state.selectedDay];
+        const ex = draft.exercises[exIdx];
+        if (!ex) return;
+
+        if (action === 'toggle-done') {
+          const row = btn.closest('.set-row');
+          const setIdx = Number(row.dataset.setIdx);
+          const s = ex.sets[setIdx];
+          s.done = !s.done;
+          row.classList.toggle('done', s.done);
+          btn.classList.toggle('checked', s.done);
+          const allDone = ex.sets.length > 0 && ex.sets.every(item => item.done);
+          card.classList.toggle('all-done', allDone);
+          const footerCount = card.querySelector('.ex-footer .muted');
+          if (footerCount) {
+            footerCount.textContent = `${ex.sets.filter(item => item.done).length}/${ex.sets.length} zaliczone`;
+          }
+          updateSessionProgressBadge();
+          saveState();
+          if (s.done && state.settings.autoTimer) {
+            startTimer(state.settings.defaultRest || 90);
+          }
+          return;
+        }
+
+        if (action === 'add-set') {
+          const last = ex.sets[ex.sets.length - 1];
+          ex.sets.push({
+            kg: last ? last.kg : '',
+            reps: '',
+            rir: '',
+            done: false
+          });
+          draft.modifiedFromTemplate = true;
+          saveState();
+          renderWorkoutView();
+          return;
+        }
+
+        if (action === 'del-set') {
+          if (ex.sets.length <= 1) {
+            showToast('Ćwiczenie musi mieć co najmniej 1 serię');
+            return;
+          }
+          const row = btn.closest('.set-row');
+          const setIdx = Number(row.dataset.setIdx);
+          ex.sets.splice(setIdx, 1);
+          draft.modifiedFromTemplate = true;
+          saveState();
+          renderWorkoutView();
+          return;
+        }
+
+        if (action === 'move-up' && exIdx > 0) {
+          const tmp = draft.exercises[exIdx - 1];
+          draft.exercises[exIdx - 1] = draft.exercises[exIdx];
+          draft.exercises[exIdx] = tmp;
+          draft.modifiedFromTemplate = true;
+          saveState();
+          renderWorkoutView();
+          return;
+        }
+
+        if (action === 'move-down' && exIdx < draft.exercises.length - 1) {
+          const tmp = draft.exercises[exIdx + 1];
+          draft.exercises[exIdx + 1] = draft.exercises[exIdx];
+          draft.exercises[exIdx] = tmp;
+          draft.modifiedFromTemplate = true;
+          saveState();
+          renderWorkoutView();
+          return;
+        }
+
+        if (action === 'edit-ex') {
+          openExerciseModal(exIdx);
+          return;
+        }
+
+        if (action === 'del-ex') {
+          if (!confirm(`Usunąć ćwiczenie "${ex.name}" z bieżącej sesji?`)) return;
+          draft.exercises.splice(exIdx, 1);
+          draft.modifiedFromTemplate = true;
+          saveState();
+          renderWorkoutView();
+          showToast('Usunięto ćwiczenie (tylko z bieżącej sesji – możesz zapisać szablon)');
+        }
+      });
+
+      // Session notes
+      document.getElementById('session-notes').addEventListener('input', e => {
+        state.drafts[state.selectedDay].sessionNotes = e.target.value;
+        saveState();
+      });
+
+      // Finish & save workout
+      document.getElementById('btn-finish-workout').addEventListener('click', () => {
+        const dayId = state.selectedDay;
+        const tpl = state.templates[dayId];
+        const draft = state.drafts[dayId];
+
+        const loggedExercises = [];
+        draft.exercises.forEach(ex => {
+          const validSets = ex.sets
+            .filter(s => s.done || s.kg.trim() !== '' || s.reps.trim() !== '')
+            .map(s => ({
+              kg: s.kg.trim(),
+              reps: s.reps.trim(),
+              rir: s.rir.trim(),
+              done: !!s.done
+            }));
+          if (validSets.length > 0) {
+            loggedExercises.push({
+              name: ex.name,
+              targetReps: ex.targetReps,
+              sets: validSets
+            });
+          }
+        });
+
+        if (loggedExercises.length === 0) {
+          showToast('Wpisz lub zalicz przynajmniej jedną serię przed zapisaniem treningu.');
+          return;
+        }
+
+        const record = {
+          id: uid('w'),
+          date: new Date().toISOString(),
+          dayId: dayId,
+          dayTitle: `${tpl.title} – ${tpl.subtitle}`,
+          notes: (draft.sessionNotes || '').trim(),
+          exercises: loggedExercises
+        };
+
+        state.history.unshift(record);
+        state.drafts[dayId] = createDraftFromTemplate(state.templates[dayId]);
+        saveState();
+        renderWorkoutView();
+        showToast('✓ Trening zapisany w historii!');
+      });
+
+      // Modal form submit
+      exForm.addEventListener('submit', e => {
+        e.preventDefault();
+        const editIdxRaw = document.getElementById('ex-edit-id').value;
+        const name = document.getElementById('ex-input-name').value.trim();
+        const targetSets = Math.max(1, Math.min(12, parseInt(document.getElementById('ex-input-sets').value, 10) || 1));
+        const targetReps = document.getElementById('ex-input-reps').value.trim();
+        const targetRir = document.getElementById('ex-input-rir').value.trim();
+        const notes = document.getElementById('ex-input-notes').value.trim();
+        const applyTemplate = document.getElementById('ex-apply-template').checked;
+
+        if (!name) return;
+
+        const draft = state.drafts[state.selectedDay];
+        if (editIdxRaw !== '') {
+          const idx = Number(editIdxRaw);
+          const ex = draft.exercises[idx];
+          ex.name = name;
+          ex.targetSets = targetSets;
+          ex.targetReps = targetReps;
+          ex.targetRir = targetRir;
+          ex.notes = notes;
+          while (ex.sets.length < targetSets) {
+            ex.sets.push({ kg: '', reps: '', rir: '', done: false });
+          }
+          if (ex.sets.length > targetSets) {
+            ex.sets = ex.sets.slice(0, targetSets);
+          }
+        } else {
+          draft.exercises.push({
+            id: uid('ex'),
+            name,
+            targetSets,
+            targetReps,
+            targetRir,
+            notes,
+            sets: Array.from({ length: targetSets }, () => ({ kg: '', reps: '', rir: '', done: false }))
+          });
+        }
+
+        if (applyTemplate) {
+          syncDraftToTemplate(state.selectedDay);
+          showToast('Zapisano ćwiczenie w sesji i szablonie dnia');
+        } else {
+          draft.modifiedFromTemplate = true;
+          showToast('Zapisano ćwiczenie (tylko na dzisiejszą sesję)');
+        }
+
+        saveState();
+        closeExerciseModal();
+        renderWorkoutView();
+      });
+
+      document.getElementById('modal-cancel-btn').addEventListener('click', closeExerciseModal);
+      modalBackdrop.addEventListener('click', e => {
+        if (e.target === modalBackdrop) closeExerciseModal();
+      });
+
+      // History events
+      document.getElementById('progress-exercise-select').addEventListener('change', renderProgressForSelected);
+
+      document.getElementById('history-list').addEventListener('click', e => {
+        const delBtn = e.target.closest('button[data-action="del-hist"]');
+        if (delBtn) {
+          e.stopPropagation();
+          const item = delBtn.closest('.history-item');
+          const id = item.dataset.histId;
+          if (!confirm('Usunąć ten trening z historii?')) return;
+          state.history = state.history.filter(h => h.id !== id);
+          saveState();
+          renderHistoryView();
+          showToast('Usunięto wpis z historii');
+          return;
+        }
+        const head = e.target.closest('[data-action="toggle-hist"]');
+        if (head) {
+          head.closest('.history-item').classList.toggle('open');
+        }
+      });
+
+      // Timer controls
+      document.getElementById('toggle-timer-btn').addEventListener('click', () => {
+        timer.visible = !timer.visible;
+        renderTimerUI();
+      });
+
+      document.getElementById('timer-close').addEventListener('click', () => {
+        timer.visible = false;
+        renderTimerUI();
+      });
+
+      timerStartPauseBtn.addEventListener('click', () => {
+        if (timer.running) pauseTimer();
+        else startTimer();
+      });
+
+      document.getElementById('timer-reset').addEventListener('click', resetTimer);
+
+      document.getElementById('timer-plus15').addEventListener('click', () => {
+        timer.duration += 15;
+        timer.remaining += 15;
+        if (timer.running) timer.endAt += 15000;
+        timer.finished = false;
+        renderTimerUI();
+      });
+
+      document.querySelectorAll('.t-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const sec = Number(btn.dataset.sec);
+          startTimer(sec);
+        });
+      });
+
+      // Settings & Backup
+      document.getElementById('opt-auto-timer').addEventListener('change', e => {
+        state.settings.autoTimer = e.target.checked;
+        saveState();
+      });
+
+      document.getElementById('opt-sound').addEventListener('change', e => {
+        state.settings.sound = e.target.checked;
+        saveState();
+      });
+
+      document.getElementById('opt-default-rest').addEventListener('change', e => {
+        state.settings.defaultRest = Number(e.target.value) || 90;
+        if (!timer.running) {
+          timer.duration = state.settings.defaultRest;
+          timer.remaining = state.settings.defaultRest;
+          renderTimerUI();
+        }
+        saveState();
+      });
+
+      document.getElementById('btn-export-json').addEventListener('click', () => {
+        const dataStr = JSON.stringify(state, null, 2);
+        const blob = new Blob([dataStr], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const stamp = new Date().toISOString().slice(0, 10);
+        a.href = url;
+        a.download = `uwh-gym-backup-${stamp}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Wyeksportowano plik backupu (.json)');
+      });
+
+      document.getElementById('import-json-input').addEventListener('change', e => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result));
+            if (!parsed || typeof parsed !== 'object' || !parsed.templates || !Array.isArray(parsed.history)) {
+              throw new Error('Nieprawidłowy format');
+            }
+            if (!confirm('Import nadpisze obecne szablony, aktywne sesje i historię. Kontynuować?')) return;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+            state = loadState();
+            renderWorkoutView();
+            renderBackupView();
+            showToast('✓ Zaimportowano backup danych!');
+          } catch (_) {
+            showToast('Błąd: wybrany plik nie jest poprawnym backupem JSON.');
+          }
+          e.target.value = '';
+        };
+        reader.readAsText(file);
+      });
+
+      document.getElementById('btn-restore-all-plan').addEventListener('click', () => {
+        if (!confirm('Przywrócić domyślny 4-dniowy plan UWH Najade Iron? Historia treningów pozostanie bez zmian.')) return;
+        const def = getDefaultTemplates();
+        state.templates = def;
+        DAY_ORDER.forEach(id => {
+          state.drafts[id] = createDraftFromTemplate(def[id]);
+        });
+        saveState();
+        renderWorkoutView();
+        showToast('Przywrócono domyślny plan 4-dniowy');
+      });
+
+      document.getElementById('btn-wipe-all').addEventListener('click', () => {
+        if (!confirm('Czy na pewno usunąć WSZYSTKIE dane, w tym całą historię treningów?')) return;
+        localStorage.removeItem(STORAGE_KEY);
+        state = createInitialState();
+        saveState();
+        renderWorkoutView();
+        renderBackupView();
+        showToast('Wyczyszczono wszystkie dane');
+      });
+
+      /* ===================== INIT ===================== */
+      tryRegisterInlineSW();
+      renderWorkoutView();
+      renderTimerUI();
+      updatePwaStatus();
+    })();
+  </script>
+</body>
+</html>

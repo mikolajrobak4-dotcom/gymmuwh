@@ -20,6 +20,8 @@
     --accent-soft: rgba(56, 189, 248, 0.16);
     --ok: #34d399;
     --ok-soft: rgba(52, 211, 153, 0.16);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251, 191, 36, 0.16);
     --danger: #f87171;
     --radius: 20px;
   }
@@ -39,7 +41,6 @@
     overflow-x: hidden;
   }
 
-  /* Liquid glass ambient glow */
   body::before, body::after {
     content: "";
     position: fixed;
@@ -83,7 +84,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
     padding: 4px 2px;
   }
 
@@ -128,10 +129,48 @@
     border-color: rgba(52, 211, 153, 0.45);
     color: #a7f3d0;
   }
+  button.warn {
+    background: var(--warn-soft);
+    border-color: rgba(251, 191, 36, 0.45);
+    color: #fde68a;
+  }
   button.danger {
     color: var(--danger);
     border-color: rgba(248, 113, 113, 0.25);
     background: rgba(248, 113, 113, 0.08);
+  }
+
+  /* Cycle / Deload banner */
+  .cycle-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    font-size: 12px;
+  }
+  .cycle-bar.deload-active {
+    border-color: rgba(251, 191, 36, 0.55);
+    background: linear-gradient(145deg, rgba(251, 191, 36, 0.16), rgba(255, 255, 255, 0.05));
+  }
+  .cycle-meta b {
+    font-size: 13px;
+  }
+  .cycle-sub {
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .cycle-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .cycle-controls button {
+    padding: 6px 9px;
+    font-size: 12px;
+    border-radius: 10px;
   }
 
   /* Day Tabs */
@@ -139,7 +178,7 @@
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 8px;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
   }
 
   .tab {
@@ -177,7 +216,7 @@
     display: flex;
     justify-content: space-between;
     padding: 10px 12px;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
     font-size: 11px;
     color: var(--muted);
   }
@@ -195,7 +234,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 10px 14px;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
     gap: 8px;
   }
   .timer-display {
@@ -236,14 +275,35 @@
     color: var(--muted);
     margin-top: 3px;
   }
-  .ex-prev {
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 7px;
+  }
+  .pill {
     display: inline-block;
-    margin-top: 6px;
     font-size: 11px;
+    font-weight: 600;
     padding: 3px 8px;
     border-radius: 8px;
     background: rgba(255,255,255,0.05);
     color: #cbd5e1;
+  }
+  .pill.rec {
+    background: var(--accent-soft);
+    color: #bae6fd;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+  }
+  .pill.deload {
+    background: var(--warn-soft);
+    color: #fde68a;
+    border: 1px solid rgba(251, 191, 36, 0.35);
+  }
+  .pill.up {
+    background: var(--ok-soft);
+    color: #a7f3d0;
+    border: 1px solid rgba(52, 211, 153, 0.35);
   }
   .ex-controls {
     display: flex;
@@ -404,7 +464,7 @@
     bottom: 20px;
     left: 50%;
     transform: translateX(-50%) translateY(20px);
-    background: rgba(15, 23, 42, 0.9);
+    background: rgba(15, 23, 42, 0.92);
     border: 1px solid var(--border-highlight);
     backdrop-filter: blur(16px);
     color: var(--text);
@@ -434,6 +494,18 @@
       <button onclick="openBackup()">Backup</button>
     </div>
   </header>
+
+  <div class="glass cycle-bar" id="cycleBar">
+    <div class="cycle-meta">
+      <b id="cycleTitle">Tydzień 1 / 5</b>
+      <div class="cycle-sub" id="cycleSub">Standardowy cykl · Deload co 5. tydzień</div>
+    </div>
+    <div class="cycle-controls">
+      <button onclick="stepWeek(-1)" title="Poprzedni tydzień">−</button>
+      <button onclick="stepWeek(1)" title="Następny tydzień">+</button>
+      <button id="deloadToggleBtn" onclick="toggleManualDeload()">Deload</button>
+    </div>
+  </div>
 
   <div class="glass week-strip">
     <span><b>Pn</b> Upper A</span>
@@ -486,6 +558,10 @@
       <input type="text" id="mReps" placeholder="np. 8-12">
     </div>
     <div class="field">
+      <label>Skok ciężaru przy progresji (kg)</label>
+      <input type="number" id="mStep" value="2.5" step="0.5" min="0.5">
+    </div>
+    <div class="field">
       <label>Wskazówki (RIR / tempo)</label>
       <input type="text" id="mNote" placeholder="np. RIR 1-2, kontrola">
     </div>
@@ -534,63 +610,75 @@ const DEFAULT_PLAN = {
     title: "Upper A",
     sub: "Pon · Siła",
     exercises: [
-      { id: "ua1", name: "Bench press", reps: "5–6", note: "RIR 1–2, kontrolowane opuszczanie", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "ua2", name: "Podciąganie", reps: "5–8", note: "RIR 1–2, pełny zakres ruchu", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "ua3", name: "OHP", reps: "6–8", note: "RIR 1–2, stabilny tułów", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "ua4", name: "Wiosłowanie z podparciem klatki", reps: "8–10", note: "RIR 1–2, pewne spięcie łopatek", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "ua5", name: "Face pull", reps: "15", note: "RIR 1–2, czysta technika", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false}] },
-      { id: "ua6", name: "Reverse preacher curl", reps: "10–12", note: "RIR 1–2, pełna kontrola ruchu", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "ua7", name: "Dead bug", reps: "10/strona", note: "Równy oddech, napięty brzuch", sets: [{w:"0",r:"10",rir:"-",done:false},{w:"0",r:"10",rir:"-",done:false}] }
+      { id: "ua1", name: "Bench press", reps: "5–6", step: 2.5, note: "RIR 1–2, kontrolowane opuszczanie", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "ua2", name: "Podciąganie", reps: "5–8", step: 2.5, note: "RIR 1–2, pełny zakres ruchu", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "ua3", name: "OHP", reps: "6–8", step: 2.5, note: "RIR 1–2, stabilny tułów", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "ua4", name: "Wiosłowanie z podparciem klatki", reps: "8–10", step: 2.5, note: "RIR 1–2, pewne spięcie łopatek", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "ua5", name: "Face pull", reps: "15", step: 2.5, note: "RIR 1–2, czysta technika", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false}] },
+      { id: "ua6", name: "Reverse preacher curl", reps: "10–12", step: 2, note: "RIR 1–2, pełna kontrola ruchu", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "ua7", name: "Dead bug", reps: "10/strona", step: 0, note: "Równy oddech, napięty brzuch", sets: [{w:"0",r:"10",rir:"-",done:false},{w:"0",r:"10",rir:"-",done:false}] }
     ]
   },
   lowerA: {
     title: "Lower A",
     sub: "Śr · Siła",
     exercises: [
-      { id: "la1", name: "Back squat", reps: "5–6", note: "RIR 1–2, głębokość i kontrola", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "la2", name: "Romanian deadlift", reps: "6–8", note: "RIR 1–2, napięcie tylnej taśmy", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "la3", name: "Uginanie nóg na maszynie", reps: "10–12", note: "RIR 1–2, płynny ruch", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "la4", name: "Back extension", reps: "10–12", note: "RIR 1–2, bez przeprostu lędźwi", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false}] },
-      { id: "la5", name: "Wspięcia na palce", reps: "12–15", note: "RIR 1–2, pełny zakres", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "la6", name: "Side plank", reps: "20–30 s/str", note: "Stabilny tułów, bez opadania bioder", sets: [{w:"0",r:"25",rir:"-",done:false},{w:"0",r:"25",rir:"-",done:false}] }
+      { id: "la1", name: "Back squat", reps: "5–6", step: 5, note: "RIR 1–2, głębokość i kontrola", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "la2", name: "Romanian deadlift", reps: "6–8", step: 5, note: "RIR 1–2, napięcie tylnej taśmy", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "la3", name: "Uginanie nóg na maszynie", reps: "10–12", step: 5, note: "RIR 1–2, płynny ruch", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "la4", name: "Back extension", reps: "10–12", step: 5, note: "RIR 1–2, bez przeprostu lędźwi", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false}] },
+      { id: "la5", name: "Wspięcia na palce", reps: "12–15", step: 5, note: "RIR 1–2, pełny zakres", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "la6", name: "Side plank", reps: "20–30 s/str", step: 0, note: "Stabilny tułów, bez opadania bioder", sets: [{w:"0",r:"25",rir:"-",done:false},{w:"0",r:"25",rir:"-",done:false}] }
     ]
   },
   upperB: {
     title: "Upper B",
     sub: "Czw · Hipertrofia",
     exercises: [
-      { id: "ub1", name: "Wyciskanie hantli na skosie dodatnim", reps: "8–10", note: "RIR 1–2, kontrolowane opuszczanie", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "ub2", name: "Ściąganie drążka wyciągu", reps: "8–10", note: "RIR 1–2, pełne rozciągnięcie", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "ub3", name: "Landmine press", reps: "8–10", note: "RIR 1–2, stabilna pozycja", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "ub4", name: "Wiosłowanie na wyciągu", reps: "10–12", note: "RIR 1–2, czysta praca pleców", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "ub5", name: "Rotacja zewnętrzna barku gumą", reps: "12–15", note: "RIR 1–2, mały ciężar, kontrola", sets: [{w:"0",r:"15",rir:"2",done:false},{w:"0",r:"15",rir:"2",done:false}] },
-      { id: "ub6", name: "Dipy", reps: "8–12", note: "RIR 1–2, głębokość bez kłucia w barku", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "ub7", name: "Dead bug", reps: "10/strona", note: "Kontrola oddechu i brzucha", sets: [{w:"0",r:"10",rir:"-",done:false},{w:"0",r:"10",rir:"-",done:false}] }
+      { id: "ub1", name: "Wyciskanie hantli na skosie dodatnim", reps: "8–10", step: 2, note: "RIR 1–2, kontrolowane opuszczanie", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "ub2", name: "Ściąganie drążka wyciągu", reps: "8–10", step: 5, note: "RIR 1–2, pełne rozciągnięcie", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "ub3", name: "Landmine press", reps: "8–10", step: 2.5, note: "RIR 1–2, stabilna pozycja", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "ub4", name: "Wiosłowanie na wyciągu", reps: "10–12", step: 5, note: "RIR 1–2, czysta praca pleców", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "ub5", name: "Rotacja zewnętrzna barku gumą", reps: "12–15", step: 0, note: "RIR 1–2, mały ciężar, kontrola", sets: [{w:"0",r:"15",rir:"2",done:false},{w:"0",r:"15",rir:"2",done:false}] },
+      { id: "ub6", name: "Dipy", reps: "8–12", step: 2.5, note: "RIR 1–2, głębokość bez kłucia w barku", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "ub7", name: "Dead bug", reps: "10/strona", step: 0, note: "Kontrola oddechu i brzucha", sets: [{w:"0",r:"10",rir:"-",done:false},{w:"0",r:"10",rir:"-",done:false}] }
     ]
   },
   lowerB: {
     title: "Lower B",
     sub: "Sob · Hipertrofia",
     exercises: [
-      { id: "lb1", name: "Leg press", reps: "8–10", note: "RIR 1–2, kontrolowany ruch", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "lb2", name: "Hip thrust", reps: "8–10", note: "RIR 1–2, mocne dopięcie bioder", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "lb3", name: "Bulgarian split squat", reps: "8/strona", note: "RIR 1–2, stabilność", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "lb4", name: "Uginanie nóg na maszynie", reps: "10–12", note: "RIR 1–2, pełna kontrola", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
-      { id: "lb5", name: "Prostowanie nadgarstków", reps: "15", note: "RIR 1–2, bez szarpania", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false}] },
-      { id: "lb6", name: "Plank", reps: "20–30 s", note: "Prosty kręgosłup, spięty brzuch", sets: [{w:"0",r:"25",rir:"-",done:false},{w:"0",r:"25",rir:"-",done:false}] }
+      { id: "lb1", name: "Leg press", reps: "8–10", step: 10, note: "RIR 1–2, kontrolowany ruch", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "lb2", name: "Hip thrust", reps: "8–10", step: 5, note: "RIR 1–2, mocne dopięcie bioder", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "lb3", name: "Bulgarian split squat", reps: "8/strona", step: 2.5, note: "RIR 1–2, stabilność", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "lb4", name: "Uginanie nóg na maszynie", reps: "10–12", step: 5, note: "RIR 1–2, pełna kontrola", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"1",done:false}] },
+      { id: "lb5", name: "Prostowanie nadgarstków", reps: "15", step: 1.5, note: "RIR 1–2, bez szarpania", sets: [{w:"",r:"",rir:"2",done:false},{w:"",r:"",rir:"2",done:false}] },
+      { id: "lb6", name: "Plank", reps: "20–30 s", step: 0, note: "Prosty kręgosłup, spięty brzuch", sets: [{w:"0",r:"25",rir:"-",done:false},{w:"0",r:"25",rir:"-",done:false}] }
     ]
   }
 };
 
-const STORAGE_KEY = "uwh_gym_pwa_v1";
+const STORAGE_KEY = "uwh_gym_pwa_v2";
 
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        activeDay: parsed.activeDay || "upperA",
+        week: parsed.week || 1,
+        manualDeload: Boolean(parsed.manualDeload),
+        templates: parsed.templates || JSON.parse(JSON.stringify(DEFAULT_PLAN)),
+        current: parsed.current || JSON.parse(JSON.stringify(DEFAULT_PLAN)),
+        history: parsed.history || []
+      };
+    }
   } catch (e) {}
   return {
     activeDay: "upperA",
+    week: 1,
+    manualDeload: false,
     templates: JSON.parse(JSON.stringify(DEFAULT_PLAN)),
     current: JSON.parse(JSON.stringify(DEFAULT_PLAN)),
     history: []
@@ -614,18 +702,148 @@ function toast(msg) {
   el._t = setTimeout(() => el.classList.remove("show"), 2200);
 }
 
-function getLastPerformance(exName) {
+function isDeloadWeek() {
+  return state.manualDeload || (state.week > 0 && state.week % 5 === 0);
+}
+
+function roundToHalf(val) {
+  return Math.round(val * 2) / 2;
+}
+
+function parseUpperRepTarget(repsStr) {
+  const matches = String(repsStr || "").match(/\d+/g);
+  if (!matches || !matches.length) return null;
+  return parseInt(matches[matches.length - 1], 10);
+}
+
+function getProgressionAdvice(ex) {
+  const step = typeof ex.step === "number" ? ex.step : 2.5;
+  const deload = isDeloadWeek();
+
+  // Look for latest logged session with this exercise
+  let lastEx = null;
   for (let i = state.history.length - 1; i >= 0; i--) {
-    const found = state.history[i].exercises.find(e => e.name.toLowerCase() === exName.toLowerCase());
-    if (found && found.sets.length) {
-      const summary = found.sets
-        .filter(s => s.w !== "" || s.r !== "")
-        .map(s => `${s.w || 0}kg×${s.r || 0}`)
-        .join(" · ");
-      if (summary) return `Ostatnio (${state.history[i].date}): ${summary}`;
+    const found = state.history[i].exercises.find(e => e.name.toLowerCase() === ex.name.toLowerCase());
+    if (found && found.sets.some(s => parseFloat(s.w) > 0 || parseInt(s.r, 10) > 0)) {
+      lastEx = found;
+      break;
     }
   }
-  return null;
+
+  const lastSummary = lastEx
+    ? lastEx.sets.filter(s => s.w !== "" || s.r !== "").map(s => `${s.w || 0}kg×${s.r || 0}`).join(" · ")
+    : null;
+
+  if (!lastEx || step === 0) {
+    return {
+      lastSummary,
+      recWeight: null,
+      badgeText: deload ? "Deload: -35% ciężaru / RIR 3–4" : (step === 0 ? "Progresja: powtórzenia / czas" : "Wpisz pierwszy trening"),
+      badgeClass: deload ? "deload" : "rec"
+    };
+  }
+
+  const validWeights = lastEx.sets.map(s => parseFloat(s.w)).filter(n => !isNaN(n) && n > 0);
+  const lastWeight = validWeights.length ? Math.max(...validWeights) : 0;
+
+  if (!lastWeight) {
+    return {
+      lastSummary,
+      recWeight: null,
+      badgeText: deload ? "Deload: lżej i zapas RIR 3–4" : "Dodaj powtórzenia z czystą techniką",
+      badgeClass: deload ? "deload" : "rec"
+    };
+  }
+
+  if (deload) {
+    const recDeload = roundToHalf(lastWeight * 0.65);
+    return {
+      lastSummary,
+      recWeight: recDeload,
+      badgeText: `Deload (co 5 tyg.): zalecane ${recDeload} kg`,
+      badgeClass: "deload"
+    };
+  }
+
+  const upperTarget = parseUpperRepTarget(ex.reps);
+  const doneSets = lastEx.sets.filter(s => parseInt(s.r, 10) > 0);
+  const hitTopReps = upperTarget
+    ? doneSets.length >= Math.min(2, lastEx.sets.length) && doneSets.every(s => parseInt(s.r, 10) >= upperTarget)
+    : false;
+
+  if (hitTopReps) {
+    const recUp = roundToHalf(lastWeight + step);
+    return {
+      lastSummary,
+      recWeight: recUp,
+      badgeText: `Górny zakres zrobiony → zalecane ${recUp} kg (+${step})`,
+      badgeClass: "up"
+    };
+  }
+
+  return {
+    lastSummary,
+    recWeight: lastWeight,
+    badgeText: `Zalecane: ${lastWeight} kg (dobij do ${ex.reps} powt.)`,
+    badgeClass: "rec"
+  };
+}
+
+function applyRecommendedWeight(exIdx) {
+  const ex = state.current[state.activeDay].exercises[exIdx];
+  const adv = getProgressionAdvice(ex);
+  if (adv.recWeight == null) {
+    toast("Brak zalecanego ciężaru do wpisania");
+    return;
+  }
+  ex.sets.forEach(s => {
+    if (!s.done) s.w = String(adv.recWeight);
+  });
+  persist();
+  renderExercises();
+  toast(`Wpisano ${adv.recWeight} kg`);
+}
+
+function stepWeek(delta) {
+  state.week = Math.max(1, state.week + delta);
+  if (state.week % 5 === 0) state.manualDeload = false;
+  persist();
+  render();
+  toast(isDeloadWeek() ? `Tydzień ${state.week}: tydzień deloadu` : `Tydzień ${state.week}`);
+}
+
+function toggleManualDeload() {
+  state.manualDeload = !state.manualDeload;
+  persist();
+  render();
+  toast(isDeloadWeek() ? "Włączono deload" : "Wyłączono ręczny deload");
+}
+
+function renderCycleBar() {
+  const bar = document.getElementById("cycleBar");
+  const title = document.getElementById("cycleTitle");
+  const sub = document.getElementById("cycleSub");
+  const btn = document.getElementById("deloadToggleBtn");
+  const deload = isDeloadWeek();
+
+  const cycleNum = Math.floor((state.week - 1) / 5) + 1;
+  const posInCycle = ((state.week - 1) % 5) + 1;
+
+  title.textContent = `Tydzień ${state.week} (Cykl ${cycleNum}, ${posInCycle}/5)`;
+  if (deload) {
+    bar.classList.add("deload-active");
+    sub.textContent = "DELOAD: ok. 65% ciężaru, mniej serii, RIR 3–4 przed kolejnym blokiem";
+    btn.className = "warn";
+    btn.textContent = "Deload ON";
+  } else {
+    bar.classList.remove("deload-active");
+    const toDeload = 5 - posInCycle;
+    sub.textContent = toDeload === 0
+      ? "Następny tydzień to zaplanowany deload (co 5 tyg.)"
+      : `Deload za ${toDeload} ${toDeload === 1 ? "tydzień" : "tygodnie"} (co 5. tydzień)`;
+    btn.className = "";
+    btn.textContent = "Deload";
+  }
 }
 
 function renderTabs() {
@@ -651,7 +869,7 @@ function renderExercises() {
   list.innerHTML = "";
 
   day.exercises.forEach((ex, exIdx) => {
-    const prev = getLastPerformance(ex.name);
+    const adv = getProgressionAdvice(ex);
     const card = document.createElement("div");
     card.className = "glass ex-card";
 
@@ -682,12 +900,19 @@ function renderExercises() {
       `;
     });
 
+    const recBtnHtml = adv.recWeight != null
+      ? `<button class="icon-btn primary" onclick="applyRecommendedWeight(${exIdx})">Użyj ${adv.recWeight} kg</button>`
+      : "";
+
     card.innerHTML = `
       <div class="ex-head">
         <div>
           <h3 class="ex-title">${ex.name}</h3>
           <div class="ex-meta">Cel: ${ex.reps} powt. · ${ex.note}</div>
-          ${prev ? `<div class="ex-prev">${prev}</div>` : ""}
+          <div class="badges">
+            <span class="pill ${adv.badgeClass}">${adv.badgeText}</span>
+            ${adv.lastSummary ? `<span class="pill">Ostatnio: ${adv.lastSummary}</span>` : ""}
+          </div>
         </div>
         <div class="ex-controls">
           <button class="icon-btn" onclick="moveEx(${exIdx}, -1)">↑</button>
@@ -698,7 +923,10 @@ function renderExercises() {
       </div>
       ${setsHtml}
       <div class="card-foot">
-        <button class="icon-btn" onclick="addSet(${exIdx})">+ Seria</button>
+        <div style="display:flex;gap:6px">
+          <button class="icon-btn" onclick="addSet(${exIdx})">+ Seria</button>
+          ${recBtnHtml}
+        </div>
         <span style="font-size:11px;color:var(--muted);align-self:center">
           ${ex.sets.filter(s => s.done).length}/${ex.sets.length} serii
         </span>
@@ -763,6 +991,7 @@ function openAddModal() {
   document.getElementById("mName").value = "";
   document.getElementById("mSets").value = "2";
   document.getElementById("mReps").value = "8–12";
+  document.getElementById("mStep").value = "2.5";
   document.getElementById("mNote").value = "RIR 1–2";
   document.getElementById("exModal").classList.add("open");
 }
@@ -774,6 +1003,7 @@ function openEditModal(idx) {
   document.getElementById("mName").value = ex.name;
   document.getElementById("mSets").value = ex.sets.length;
   document.getElementById("mReps").value = ex.reps;
+  document.getElementById("mStep").value = typeof ex.step === "number" ? ex.step : 2.5;
   document.getElementById("mNote").value = ex.note;
   document.getElementById("exModal").classList.add("open");
 }
@@ -784,20 +1014,22 @@ function closeModal(id) {
 
 function confirmExercise() {
   const name = document.getElementById("mName").value.trim();
-  const count = Math.max(1, Math.min(10, parseInt(document.getElementById("mSets").value) || 2));
+  const count = Math.max(1, Math.min(10, parseInt(document.getElementById("mSets").value, 10) || 2));
   const reps = document.getElementById("mReps").value.trim() || "8–12";
+  const step = Math.max(0, parseFloat(document.getElementById("mStep").value) || 0);
   const note = document.getElementById("mNote").value.trim() || "RIR 1–2";
   if (!name) return;
 
   const arr = state.current[state.activeDay].exercises;
   if (editingExIndex === null) {
     const sets = Array.from({ length: count }, () => ({ w: "", r: "", rir: "2", done: false }));
-    arr.push({ id: "ex_" + Date.now(), name, reps, note, sets });
+    arr.push({ id: "ex_" + Date.now(), name, reps, step, note, sets });
     toast("Dodano ćwiczenie");
   } else {
     const ex = arr[editingExIndex];
     ex.name = name;
     ex.reps = reps;
+    ex.step = step;
     ex.note = note;
     while (ex.sets.length < count) ex.sets.push({ w: "", r: "", rir: "2", done: false });
     if (ex.sets.length > count) ex.sets.length = count;
@@ -824,28 +1056,30 @@ function finishWorkout() {
 
   state.history.push({
     date,
+    week: state.week,
+    deload: isDeloadWeek(),
     dayKey: key,
     title: day.title,
     exercises: JSON.parse(JSON.stringify(day.exercises))
   });
 
-  // Reset checkmarks for next session while keeping weights/reps as reference
   const next = JSON.parse(JSON.stringify(state.templates[key]));
   next.exercises.forEach(ex => {
-    const prevEx = day.exercises.find(p => p.name === ex.name);
-    ex.sets.forEach((s, i) => {
+    const adv = getProgressionAdvice(ex);
+    ex.sets.forEach(s => {
       s.done = false;
-      if (prevEx && prevEx.sets[i]) {
-        s.w = prevEx.sets[i].w;
-        s.r = prevEx.sets[i].r;
-        s.rir = prevEx.sets[i].rir;
+      if (adv.recWeight != null) {
+        s.w = String(adv.recWeight);
+      }
+      if (isDeloadWeek()) {
+        s.rir = "3–4";
       }
     });
   });
   state.current[key] = next;
   persist();
   renderExercises();
-  toast("Trening zapisany w historii");
+  toast("Zapisano trening i przeliczono zalecenia");
 }
 
 function openHistory() {
@@ -858,7 +1092,8 @@ function openHistory() {
         const sets = ex.sets.filter(s => s.w || s.r).map(s => `${s.w || 0}×${s.r || 0}`).join(", ");
         return sets ? `${ex.name}: ${sets}` : null;
       }).filter(Boolean).join("<br>");
-      return `<div class="hist-item"><b>${item.date} · ${item.title}</b><div style="margin-top:4px;color:#cbd5e1">${lines || "Brak wpisanych serii"}</div></div>`;
+      const tag = item.deload ? " · DELOAD" : (item.week ? ` · Tydz. ${item.week}` : "");
+      return `<div class="hist-item"><b>${item.date} · ${item.title}${tag}</b><div style="margin-top:4px;color:#cbd5e1">${lines || "Brak wpisanych serii"}</div></div>`;
     }).join("");
   }
   document.getElementById("histModal").classList.add("open");
@@ -884,7 +1119,14 @@ function importData(e) {
     try {
       const parsed = JSON.parse(ev.target.result);
       if (parsed.current && parsed.templates) {
-        state = parsed;
+        state = {
+          activeDay: parsed.activeDay || "upperA",
+          week: parsed.week || 1,
+          manualDeload: Boolean(parsed.manualDeload),
+          templates: parsed.templates,
+          current: parsed.current,
+          history: parsed.history || []
+        };
         persist();
         render();
         closeModal("backupModal");
@@ -898,6 +1140,8 @@ function importData(e) {
 }
 
 function resetDefaults() {
+  state.week = 1;
+  state.manualDeload = false;
   state.templates = JSON.parse(JSON.stringify(DEFAULT_PLAN));
   state.current = JSON.parse(JSON.stringify(DEFAULT_PLAN));
   persist();
@@ -965,6 +1209,7 @@ function stopTimer() {
 })();
 
 function render() {
+  renderCycleBar();
   renderTabs();
   renderExercises();
 }
